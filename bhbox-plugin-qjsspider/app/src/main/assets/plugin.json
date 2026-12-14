@@ -6,8 +6,8 @@
   "spider": "js",
   "mainClass": "bh.box.plugin.qjsspider.QjsSpiderPlugin",
   "downloadUrl": "https://h-box-release.netlify.app/release/plugins/qjsspider.apk",
-  "version": 122,
-  "versionName": "1.2.2",
+  "version": 123,
+  "versionName": "1.2.3",
   "minSdk": 23,
   "minAppVersion": 383
 }
