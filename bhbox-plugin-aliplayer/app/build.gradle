@@ -28,6 +28,12 @@ android {
         }
     }
 
+    compileOptions {
+        // Java 17 语法统一（D8 脱糖后 SDK 23 可运行）
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
     // 插件 so 由 PluginManager 解压到磁盘后经 DexClassLoader 加载，APK 内压缩存储即可（官方 mmap 直读场景才需要未压缩对齐）
     packaging {
         jniLibs {
@@ -37,7 +43,7 @@ android {
 }
 
 dependencies {
-    compileOnly 'com.github.cyf783:bhbox-catvod:1.0.0'
+    compileOnly 'com.github.cyf783:bhbox-catvod:1.0.7'
     // AliYunPlayer SDK
     implementation 'com.aliyun.sdk.android:AliyunPlayer:5.4.6.0-full'
 }

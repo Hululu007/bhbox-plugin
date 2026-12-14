@@ -19,7 +19,7 @@
 
 ## 技术栈与关键依赖
 
-- 插件接口基类来自 `com.github.cyf783:bhbox-catvod:1.0.0`（compileOnly，与主工程 catvod 模块二进制一致）
+- 插件接口基类来自 `com.github.cyf783:bhbox-catvod:1.0.7`（compileOnly，与主工程 catvod 模块二进制一致）
 - Android Gradle Plugin 8.5.1，compileSdk 36，targetSdk 28，仅构建 `arm64-v8a` ABI
 - ExoPlayer media3 系列预编译 AAR（`app/libs/lib-*-release.aar`，含 exoplayer / datasource / decoder-ffmpeg / rtsp / dash / hls / smoothstreaming 等）
 - packaging 排除 `libavfilter.so`、`libavdevice.so` 以精简体积

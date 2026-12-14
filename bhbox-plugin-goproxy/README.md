@@ -21,7 +21,7 @@
 
 ## 技术栈与关键依赖
 
-- 插件接口基类来自 `com.github.cyf783:bhbox-catvod:1.0.0`（compileOnly，与主工程 catvod 模块二进制一致）
+- 插件接口基类来自 `com.github.cyf783:bhbox-catvod:1.0.7`（compileOnly，与主工程 catvod 模块二进制一致）
 - Android Gradle Plugin 8.5.1，compileSdk 36，targetSdk 28，仅构建 `arm64-v8a` ABI
 - 内嵌 Go 编译二进制 `assets/go_proxy_video`
 - 依赖以 `api fileTree(dir: "libs")` 引入（libs 目录按需要放置 jar/aar）

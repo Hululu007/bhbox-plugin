@@ -1,5 +1,5 @@
 plugins {
-    id 'com.android.application' version '8.5.1' apply false
+    id 'com.android.application' version '8.7.3' apply false
     id 'com.chaquo.python' version '15.0.1' apply false
 }
 
@@ -10,5 +10,5 @@ ext {
     targetSdk = 28
     gsonVersion = '2.13.2'
     jsoupVersion = '1.15.3'
-    okhttpVersion = '5.3.2'
+    okhttpVersion = '5.4.0'
 }

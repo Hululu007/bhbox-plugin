@@ -19,7 +19,7 @@
 
 ## 技术栈与关键依赖
 
-- 插件接口基类来自 `com.github.cyf783:bhbox-catvod:1.0.0`（compileOnly，与主工程 catvod 模块二进制一致）
+- 插件接口基类来自 `com.github.cyf783:bhbox-catvod:1.0.7`（compileOnly，与主工程 catvod 模块二进制一致）
 - Android Gradle Plugin 8.5.1，compileSdk 36，targetSdk 28，仅构建 `arm64-v8a` ABI
 - 内嵌 Node.js 服务 `assets/cat-server.cjs` 与 npm 模块包 `assets/npm/*.cjs|*.mjs`
 - 依赖 **node 运行时插件** 提供 Node.js 执行环境

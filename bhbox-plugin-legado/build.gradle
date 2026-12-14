@@ -1,5 +1,5 @@
 plugins {
-    id 'com.android.application' version '8.5.1' apply false
+    id 'com.android.application' version '8.7.3' apply false
     // Kotlin 化：vendor legado 解析层 Kotlin 源码（io.legado.app.model.analyzeRule 等）
     // 版本与 legado 一致：ksoup 0.2.6 / serialization 1.11.0 元数据为 2.3.0，低版本编译器不可读
     id 'org.jetbrains.kotlin.android' version '2.3.20' apply false
@@ -12,5 +12,5 @@ ext {
     targetSdk = 28
     gsonVersion = '2.13.2'
     jsoupVersion = '1.15.3'
-    okhttpVersion = '5.3.2'
+    okhttpVersion = '5.4.0'
 }

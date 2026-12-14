@@ -28,6 +28,12 @@ android {
         }
     }
 
+    compileOptions {
+        // Java 17 语法统一（D8 脱糖后 SDK 23 可运行）
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -36,7 +42,7 @@ android {
 }
 
 dependencies {
-    compileOnly 'com.github.cyf783:bhbox-catvod:1.0.0'
+    compileOnly 'com.github.cyf783:bhbox-catvod:1.0.7'
     api fileTree(dir: "libs", include: ['*.jar', '*.aar'])
 }
 

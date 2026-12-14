@@ -29,15 +29,21 @@ android {
         }
     }
 
+    compileOptions {
+        // Java 17 语法统一（D8 脱糖后 SDK 23 可运行）
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true
         }
     }
 
-    // Kotlin 与 Java 字节码目标对齐（Java 侧默认 1.8）
+    // Kotlin 与 Java 字节码目标对齐（compileOptions 已设 VERSION_17）
     kotlinOptions {
-        jvmTarget = '1.8'
+        jvmTarget = '17'
     }
 }
 
@@ -45,7 +51,7 @@ dependencies {
     // 插件接口与宿主运行时由宿主 classloader 提供（宿主 proguard keep com.github.catvod.**），
     // transitive=false：只用其自身接口类（IServicePlugin/Plugin/LOG/Shell/bean），
     // api 传递的 logger/guava/preference 一概不用——logger 会拖进 support-annotations 老依赖
-    compileOnly('com.github.cyf783:bhbox-catvod:1.0.5') {
+    compileOnly('com.github.cyf783:bhbox-catvod:1.0.7') {
         transitive = false
     }
 
@@ -57,7 +63,7 @@ dependencies {
     // HTML 解析 + 迷你 XPath 支持（宿主 release 混淆未 keep jsoup，原名不存在，必须自带）
     implementation "org.jsoup:jsoup:$rootProject.ext.jsoupVersion"
     // HTTP 抓取（进程内 okhttp 连接池，替代 node 版 execFileSync 子进程 spawn）。
-    // compileOnly：宿主 proguard keep okhttp3.**/okio.**（原名保留）且版本同为 5.3.2，
+    // compileOnly：宿主 proguard keep okhttp3.**/okio.**（原名保留）且版本同为 5.4.0，
     // 运行时由宿主 classloader 提供（DexClassLoader parent-first）；若宿主删该 keep 规则需同步还原。
     // 用 okhttp-android 变体坐标：com.squareup.okhttp3:okhttp 是 KMP 壳（available-at 转发，
     // 弱网/离线环境变体解析易失败），直接声明 android 变体直取 aar，类完全一致

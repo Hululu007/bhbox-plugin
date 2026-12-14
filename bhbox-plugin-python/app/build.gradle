@@ -28,6 +28,12 @@ android {
         }
     }
 
+    compileOptions {
+        // Java 17 语法统一（D8 脱糖后 SDK 23 可运行）
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
     // catvod 传递依赖 kotlin-stdlib 2.2.x 元数据与 AGP 8.5 内嵌 Kotlin 2.0 冲突，
     // lintVitalRelease 会编译失败（mdkplayer 同款已知问题），关闭 release vital lint
     lint {
@@ -42,7 +48,7 @@ android {
 }
 
 dependencies {
-    compileOnly 'com.github.cyf783:bhbox-catvod:1.0.0'
+    compileOnly 'com.github.cyf783:bhbox-catvod:1.0.7'
 }
 
 // 零依赖自写混淆字典任务（共享脚本，取代 cleverpumpkin proguard-dictionaries-generator 插件）
