@@ -17,6 +17,10 @@ android {
 
         python {
             version "3.8"
+            // 显式指定构建用 Python：Chaquopy 15.0.1 内置 pip 20.1 依赖 cgi（3.13 移除）
+            // 与 distutils（3.12 移除），故构建解释器必须 <= 3.11；不指定时会在 PATH 上
+            // 逐个回退（python3.8 → python3 → python），可能误用系统自带的 3.12+。
+            buildPython "python3.11"
             pip {
                 install "lxml"
                 install "json5"
