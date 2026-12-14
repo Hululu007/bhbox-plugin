@@ -2,8 +2,9 @@ package com.github.tvbox.quickjs.crawler;
 
 import android.content.Context;
 import android.util.Base64;
+import com.github.catvod.Runtime;
 import com.github.catvod.utils.LOG;
-
+import com.github.catvod.net.Net;
 import com.github.catvod.utils.Json;
 import com.github.catvod.utils.UriUtil;
 import com.github.tvbox.quickjs.bean.Res;
@@ -11,6 +12,7 @@ import com.github.tvbox.quickjs.method.Async;
 import com.github.tvbox.quickjs.method.Console;
 import com.github.tvbox.quickjs.method.Drpy3Host;
 import com.github.tvbox.quickjs.method.Global;
+import com.github.tvbox.quickjs.method.HostBridge;
 import com.github.tvbox.quickjs.method.Local;
 import com.github.tvbox.quickjs.utils.JSUtil;
 import com.github.tvbox.quickjs.utils.JsLibAsset;
@@ -23,6 +25,7 @@ import com.whl.quickjs.wrapper.QuickJSContext;
 import org.json.JSONArray;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -39,6 +42,7 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
     private final ExecutorService executor;
     private QuickJSContext ctx;
     private JSObject jsObject;
+    private HostBridge hostBridge;
     private final String key;
     private final String api;
     /** 站点扩展参数；drpy3 引擎模式（api 指向 drpy3 引擎）下它是站源地址（与 drpy2 的 ext 语义一致） */
@@ -62,6 +66,9 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
         executor.submit(runnable);
     }
 
+    /** QuickJS 所在线程：JSObject.stringify() 只能在该线程调用 */
+    private volatile Thread jsThread;
+
     private <T> Future<T> submit(Callable<T> callable) {
         return executor.submit(callable);
     }
@@ -80,51 +87,69 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
         else call("init", Json.valid(extend) ? ctx.parse(extend) : extend);
     }
 
+    /**
+     * 站点方法返回值归一化为 JSON 字符串。
+     * JSObject.stringify() 只能在 QuickJS 线程调用：宿主线程调用时切回 executor，已在 executor 时直接执行。
+     */
+    private String json(Object value) {
+        if (value == null) return null;
+        if (value instanceof String text) return text;
+        if (value instanceof JSObject object) {
+            try {
+                if (Thread.currentThread() == jsThread) return object.stringify();
+                return submit(() -> object.stringify()).get();
+            } catch (Exception error) {
+                throw new IllegalStateException("Failed to serialize spider result", error);
+            }
+        }
+        return String.valueOf(value);
+    }
+
     @Override
     public String homeContent(boolean filter) throws Exception {
-        return (String) call("home", filter);
+        return json(call("home", filter));
     }
 
     @Override
     public String homeVideoContent() throws Exception {
-        return (String) call("homeVod");
+        return json(call("homeVod"));
     }
 
     @Override
     public String categoryContent(String tid, String pg, boolean filter, HashMap<String, String> extend) throws Exception {
         JSObject obj = submit(() -> JSUtil.toObj(ctx, extend)).get();
-        return (String) call("category", tid, pg, filter, obj);
+        return json(call("category", tid, pg, filter, obj));
     }
 
     @Override
     public String detailContent(List<String> ids) throws Exception {
-        return (String) call("detail", ids.get(0));
+        return json(call("detail", ids.get(0)));
     }
 
     @Override
     public String searchContent(String key, boolean quick) throws Exception {
-        return (String) call("search", key, quick);
+        return json(call("search", key, quick));
     }
 
     @Override
     public String searchContent(String key, boolean quick, String pg) throws Exception {
-        return (String) call("search", key, quick, pg);
+        return json(call("search", key, quick, pg));
     }
 
     @Override
     public String searchContentPage(String key, boolean quick, String pg) throws Exception {
-        return (String) call("search", key, quick, pg);
+        return json(call("search", key, quick, pg));
     }
 
     @Override
     public String playerContent(String flag, String id, List<String> vipFlags) throws Exception {
         JSArray array = submit(() -> JSUtil.toArray(ctx, vipFlags)).get();
-        return (String) call("play", flag, id, array);
+        return json(call("play", flag, id, array));
     }
 
     @Override
     public String liveContent(String url) throws Exception {
-        return (String) call("live", url);
+        return json(call("live", url));
     }
 
     @Override
@@ -145,12 +170,12 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
 
     @Override
     public String action(String action) throws Exception {
-        return (String) call("action", action);
+        return json(call("action", action));
     }
 
     @Override
     public String action(String action,String value) throws Exception {
-        return (String) call("action", action, value);
+        return json(call("action", action, value));
     }
 
     @Override
@@ -161,6 +186,11 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
             e.printStackTrace();
         }
         submit(() -> {
+            try {
+                if (hostBridge != null) hostBridge.close();
+            } catch (Throwable e) {
+                e.printStackTrace();
+            }
             try {
                 executor.shutdownNow();
             } catch (Throwable e) {
@@ -174,6 +204,7 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
 
     private void initializeJS() throws Exception {
         submit(() -> {
+            jsThread = Thread.currentThread();
             createCtx();
             createObj();
             return null;
@@ -187,15 +218,22 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
         Global global = Global.create(ctx, executor);
         global.setProperty();
         global.setProperty("local", Local.class);
+        // FM qjs（net.js/dialog.js/catvod.js）宿主桥：以 globalThis.__catvod_host__ 暴露 net/local/js 等能力；
+        // cookie/UA/dialog/openWeb 经 catvod Runtime 注入点读取（宿主注入，未注入时走默认值）
+        hostBridge = HostBridge.register(ctx, executor, key);
         if (drpy3) Drpy3Host.register(ctx);
         ctx.setModuleLoader(new ModuleLoader() {
             @Override
             public String moduleNormalizeName(String baseModuleName, String moduleName) {
+                // FM 蜘蛛生态约定名：catvod 映射到内置 assets 模块，catvod:host 原样透传给 getModuleBytecode
+                if ("catvod".equals(moduleName)) return "assets://js/lib/catvod.js";
+                if ("catvod:host".equals(moduleName)) return moduleName;
                 return UriUtil.resolve(baseModuleName, moduleName);
             }
 
             @Override
             public byte[] getModuleBytecode(String moduleName) {
+                if ("catvod:host".equals(moduleName)) return ctx.compileModule("export default globalThis.__catvod_host__;", moduleName);
                 String content = Module.get().fetch(moduleName);
                 content = content.replace("__JS_SPIDER__", "globalThis.__JS_SPIDER__");
                 if(content.startsWith("//DRPY")){
@@ -283,7 +321,8 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
         JSObject object = JSUtil.toObj(ctx, params);
         // drpy2 源 proxy 为同步返回数组；drpy3 适配层为 async（返回 Promise），统一经 Async 等待
         Object proxyResult = Async.run(jsObject, "proxy", object).get();
-        JSONArray array = new JSONArray(((JSObject) proxyResult).stringify());
+        String proxyJson = json(proxyResult);
+        JSONArray array = new JSONArray(proxyJson);
         Map<String, String> headers = array.length() > 3 ? Json.toMap(array.optString(3)) : null;
         boolean base64 = array.length() > 4 && array.optInt(4) == 1;
         Object[] result = new Object[4];
@@ -299,7 +338,7 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
         String header = params.get("header");
         JSArray array = submit(() -> JSUtil.toArray(ctx, Arrays.asList(url.split("/")))).get();
         Object object = submit(() -> ctx.parse(header)).get();
-        String json = (String) call("proxy", array, object);
+        String json = json(call("proxy", array, object));
         Res res = Res.objectFrom(json);
         Object[] result = new Object[3];
         result[0] = res.getCode();
@@ -308,7 +347,24 @@ public class JsSpider extends com.github.catvod.crawler.Spider {
         return result;
     }
 
-    private ByteArrayInputStream getStream(Object o, boolean base64) {
+    private Object getStream(Object o, boolean base64) throws IOException {
+        // FM net.stream/net.streamBody 的转发标记：第 3 格为 {…, $tvStream: token}，还原为底层流交付宿主。
+        // proxy 结果经 stringify→org.json 解析，这里拿到的是 JSONObject（wrapper JSObject 在 stringify 后已不可辨）
+        String token = null;
+        if (o instanceof JSObject) {
+            Object value = ((JSObject) o).get("$tvStream");
+            if (value instanceof String) token = (String) value;
+        } else if (o instanceof org.json.JSONObject) {
+            String value = ((org.json.JSONObject) o).optString("$tvStream", null);
+            if (value != null && !value.isEmpty()) token = value;
+        }
+        if (token != null) {
+            if (hostBridge != null) {
+                Object stream = hostBridge.lookupStream(token);
+                if (stream != null) return stream;
+            }
+            throw new IOException("Stream closed or expired: " + token);
+        }
         if (o instanceof JSONArray) {
             JSONArray a = (JSONArray) o;
             byte[] bytes = new byte[a.length()];

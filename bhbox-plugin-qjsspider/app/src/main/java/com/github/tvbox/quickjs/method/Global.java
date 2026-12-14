@@ -44,6 +44,8 @@ public class Global {
     private final ExecutorService executor;
     private final QuickJSContext ctx;
     private final Timer timer;
+    private final Map<Integer, TimerTask> tasks = new HashMap<>();
+    private final java.util.concurrent.atomic.AtomicInteger nextTimer = new java.util.concurrent.atomic.AtomicInteger();
 
     public static Global create(QuickJSContext ctx, ExecutorService executor) {
         return new Global(ctx, executor);
@@ -257,10 +259,35 @@ public class Global {
 
     @Keep
     @JSMethod
-    public Object setTimeout(JSFunction func, Integer delay) {
+    public Integer setTimeout(JSFunction func, Integer delay) {
         func.hold();
-        schedule(func, delay);
-        return null;
+        int id = nextTimer.incrementAndGet();
+        TimerTask task = new TimerTask() {
+            @Override
+            public void run() {
+                synchronized (tasks) {
+                    tasks.remove(id);
+                }
+                submit(func::call);
+            }
+        };
+        synchronized (tasks) {
+            tasks.put(id, task);
+        }
+        timer.schedule(task, delay == null ? 0 : delay);
+        return id;
+    }
+
+    @Keep
+    @JSMethod
+    public Boolean clearTimeout(Integer id) {
+        TimerTask task;
+        synchronized (tasks) {
+            task = tasks.remove(id);
+        }
+        if (task == null) return Boolean.FALSE;
+        task.cancel();
+        return Boolean.TRUE;
     }
 
     @Keep
@@ -369,14 +396,5 @@ public class Global {
                 submit(() -> complete.call(Connect.error(ctx)));
             }
         };
-    }
-
-    private void schedule(JSFunction func, int delay) {
-        timer.schedule(new TimerTask() {
-            @Override
-            public void run() {
-                submit(func::call);
-            }
-        }, delay);
     }
 }
