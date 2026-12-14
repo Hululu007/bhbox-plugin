@@ -17,6 +17,13 @@
 
 -keep class bh.box.plugin.pyspider.Proxy { *; }
 
+# Python 反射桥接类（jclass 动态代理与异常包装，类名被 runtime/net.py 硬引用）
+-keep class bh.box.plugin.pyspider.CacheException { *; }
+-keep class bh.box.plugin.pyspider.NetFacade { *; }
+-keep class bh.box.plugin.pyspider.Streams { *; }
+-keep class bh.box.plugin.pyspider.StreamReader { *; }
+-keep class bh.box.plugin.pyspider.UserAgent { *; }
+
 # @Keep 注解标记的类和方法（Chaquopy Python 互操作需要）
 -keep @androidx.annotation.Keep class * { *; }
 -keepclassmembers class * {

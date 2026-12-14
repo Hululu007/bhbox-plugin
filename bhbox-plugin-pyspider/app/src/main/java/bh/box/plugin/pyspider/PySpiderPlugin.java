@@ -50,15 +50,12 @@ public class PySpiderPlugin implements ISpiderPlugin {
     public Spider getSpider(String key, String api, String ext) {
         try {
             recent = key;
-            // 兜底：files/chaquopy 缺失（如被手工清理）时重新提取。
-            // ensureExtracted 内部按 build.json hash 增量复制并幂等，冷启动也能自愈。
-            if (!new File(Path.getSystemFilesDir(), "chaquopy/build.json").exists()) {
-                ChaquopyExtractor.ensureExtracted();
-            }
+            // install() 仅在安装回调时执行；冷启动经 init 只走 getSpider，此处兜底保证
+            // 增量比对执行（build.json hash 变化会重新复制，兼容插件 APK 手工替换更新）
+            ChaquopyExtractor.ensureExtracted();
             if (spiders.containsKey(key)) return spiders.get(key);
-            Spider spider = loader.spider(Init.context(), api);
+            Spider spider = loader.spider(Init.context(), api, key);
             spider.init(Init.context(), ext);
-            spider.siteKey = key;
             spiders.put(key, spider);
             return spider;
         } catch (Throwable e) {

@@ -7,6 +7,7 @@ from lxml import etree
 from com.chaquo.python import Python
 from abc import abstractmethod, ABCMeta
 from importlib.machinery import SourceFileLoader
+from urllib.parse import quote, unquote
 from bh.box.plugin.pyspider import Proxy
 
 try:
@@ -20,6 +21,10 @@ class Spider(metaclass=ABCMeta):
 
     def __init__(self):
             self.extend = ''
+            # 宿主能力桥（bindNet 注入后生效；未注入时保持 None 兼容离线源）
+            self.net = None
+            self.local = None
+            self.js = None
 
     def __new__(cls, *args, **kwargs):
         if cls._instance:
@@ -77,7 +82,18 @@ class Spider(metaclass=ABCMeta):
         return []
 
     def loadSpider(self, name):
-        return self.loadModule(name).Spider()
+        spider = self.loadModule(name).Spider()
+        # bind 进运行时管理表（close 时统一清理），并传播宿主能力桥
+        bind = getattr(self.runtime, 'bind', None)
+        if bind is not None:
+            bind(spider)
+        if hasattr(self, 'net'):
+            spider.net = self.net
+            spider.local = self.local
+            spider.js = self.js
+        if hasattr(self, 'dialog'):
+            spider.dialog = self.dialog
+        return spider
 
     def loadModule(self, name):
         cache_dir = Python.getPlatform().getApplication().getCacheDir().getAbsolutePath()
@@ -129,6 +145,19 @@ class Spider(metaclass=ABCMeta):
 
     def getProxyUrl(self, local=True):
         return f'{Proxy.getUrl(local)}?do=py'
+
+    def proxyUrl(self, params=None, local=True):
+        """带自定义参数的本地代理地址（对齐 FM net.proxyUrl 语义，do/siteKey 为保留路由参数）。"""
+        params = {} if params is None else params
+        if not isinstance(params, dict) or any(not isinstance(key, str) or not isinstance(value, str) for key, value in params.items()):
+            raise TypeError('Proxy parameters require a dict with string keys and values')
+        if not isinstance(local, bool):
+            raise TypeError('Proxy local flag requires a boolean')
+        if 'do' in params or 'siteKey' in params:
+            raise ValueError('Reserved proxy parameter')
+        query = '&'.join(f'{key}={quote(value)}' for key, value in params.items())
+        url = f'{Proxy.getUrl(local)}?do=py&siteKey={self.siteKey}'
+        return url + ('&' + query if query else '')
 
     def getCache(self, key):
         value = self.fetch(f'http://127.0.0.1:{Proxy.getPort()}/cache?do=get&key={key}', timeout=5).text

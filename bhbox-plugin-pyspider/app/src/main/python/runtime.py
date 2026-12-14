@@ -36,12 +36,13 @@ class Runtime(object):
         self._lock = threading.RLock()
         self._closed = False
         self._modules = {}
-        self._spiders = []
+        self._spiders = {}
+        self._declared = set()
         os.makedirs(self.directory, exist_ok=True)
         self._package('')
         sys.meta_path.insert(0, self)
 
-    # ---- 资源读取：http(s) 远程 / file:// / 本地路径 / 内联脚本 ----
+    # ---- 资源读取：http(s) 远程 / file:// / 本地路径 ----
     def _read(self, api):
         parsed = urlsplit(api)
         if parsed.scheme in ('http', 'https'):
@@ -52,7 +53,9 @@ class Runtime(object):
             with open(api, 'rb') as stream:
                 return stream.read()
         except FileNotFoundError:
-            return api.encode('utf-8')
+            # 内联脚本入口由 app.download() 预先落盘，Runtime 不会收到内联 api；
+            # 本地路径缺失即依赖缺失，抛给 _import hook 回退内置 import（对齐 FM）
+            raise SourceNotFoundError(api) from None
 
     def _read_remote(self, api):
         rsp = requests.get(api, allow_redirects=True, timeout=15, verify=False)
@@ -113,7 +116,7 @@ class Runtime(object):
         name = fullname[len(self.namespace) + 1:]
         with self._lock:
             self._check_open()
-            known = os.path.isfile(os.path.join(self.directory, *name.split('.')) + '.py')
+            known = os.path.isfile(os.path.join(self.directory, *name.split('.')) + '.py') or name in self._declared
             package = os.path.isfile(os.path.join(self.directory, *name.split('.'), '__init__.py')) \
                 or any(os.path.isfile(os.path.join(self.directory, *(name + '.' + item).split('.')) + '.py')
                        for item in self._entries())
@@ -135,11 +138,61 @@ class Runtime(object):
             self._check_open()
             if package:
                 module.__path__ = [os.path.join(self.directory, *name.split('.'))]
-            module.__dict__['__builtins__'] = __builtins__
+            # 注入运行时 _import 作为 __import__（import hook 自动下载缺失依赖）；
+            # __builtins__ 在 exec 上下文里可能是 dict 或特殊对象，统一走标准库 builtins 模块
+            import builtins as _builtins_module
+
+            module.__dict__['__builtins__'] = dict(vars(_builtins_module), __import__=self._import)
             payload = self._download(name + '.__init__' if package else name)
             path = os.path.join(self.directory, *name.split('.')) + ('/__init__.py' if package else '.py')
             self._register(name, module)
         exec(compile(payload, path, 'exec'), module.__dict__)
+
+    def _name(self, name):
+        """依赖名规整：去 ./ 与 .py 后缀，斜杠转点（非法标识符名暂不支持，与预声明一致）。"""
+        reference = str(name)
+        if reference.startswith('./'):
+            reference = reference[2:]
+        if reference.endswith('.py'):
+            reference = reference[:-3]
+        if not reference:
+            raise ValueError('invalid Python dependency name')
+        name = reference.replace('/', '.')
+        if any(not part.isidentifier() for part in name.split('.')):
+            raise ValueError('invalid Python dependency name: ' + str(name))
+        return name
+
+    def _import(self, name, globals=None, locals=None, fromlist=(), level=0):
+        """源脚本 import hook：先查本运行时已知文件，缺失时回源目录自动下载（对齐 FM _import）。
+
+        相对 import（level>0）限制在本运行时命名空间内；未知名字回退内置 __import__，
+        ModuleNotFoundError 且顶层名未知时尝试从源目录下载同名 .py 后再加载。
+        """
+        import builtins as _builtins
+        with self._lock:
+            self._check_open()
+            known = any(item == name or item.startswith(name + '.') for item in self._declared)
+        if level:
+            package = (globals or {}).get('__package__', '')
+            prefix = package.split('.')
+            if level > len(prefix) or prefix[0] != self.namespace:
+                raise ImportError('relative import outside Python spider runtime')
+            local_name = '.'.join(prefix[1:len(prefix) - level + 1])
+            local_name = '.'.join(filter(None, (local_name, name)))
+            return self.load_module(local_name) if local_name else self._package('')
+        if known:
+            return self.load_module(name)
+        try:
+            return _builtins.__import__(name, globals, locals, fromlist, level)
+        except ModuleNotFoundError as error:
+            if error.name != name.split('.')[0]:
+                raise
+            try:
+                self._download(name)
+            except SourceNotFoundError:
+                raise error from None
+            self._declared.add(name)
+            return self.load_module(name)
 
     def load_module(self, name):
         with self._lock:
@@ -159,11 +212,30 @@ class Runtime(object):
         if not isinstance(cls, type):
             raise TypeError('Python source must export a Spider class')
         spider = cls()
+        return self.bind(spider)
+
+    def loadSpider(self, name):
+        return self.load_module(name).Spider()
+
+    def bind(self, spider):
         with self._lock:
             self._check_open()
             spider.runtime = self
-            self._spiders.append(spider)
+            self._spiders[id(spider)] = spider
         return spider
+
+    def bind_helpers(self, spider):
+        """把宿主注入的 net/local/js/dialog 传播给 loadSpider 创建的依赖 Spider。"""
+        with self._lock:
+            self._check_open()
+            helpers = (getattr(spider, 'net', None), getattr(spider, 'local', None),
+                       getattr(spider, 'js', None), getattr(spider, 'dialog', None))
+            for child in self._spiders.values():
+                if child is spider:
+                    continue
+                for index, key in enumerate(('net', 'local', 'js', 'dialog')):
+                    if helpers[index] is not None:
+                        setattr(child, key, helpers[index])
 
     def _check_open(self):
         if self._closed:
@@ -184,5 +256,6 @@ class Runtime(object):
                 if name.startswith(self.namespace + '.') or name == self.namespace:
                     sys.modules.pop(name, None)
             self._modules.clear()
-            del self._spiders[:]
+            self._spiders.clear()
+            self._declared.clear()
         shutil.rmtree(directory, ignore_errors=True)

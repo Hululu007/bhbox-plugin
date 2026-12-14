@@ -7,6 +7,8 @@ import requests
 from urllib.parse import quote, urlsplit
 
 from runtime import Runtime
+from pynet.net import JsAdapter, LocalAdapter, NetAdapter
+from pynet.dialog import DialogAdapter
 
 # SSL CA 由 Chaquopy 官方链路接管：java.android.initialize 的 initialize_ssl
 # 懒触发会在首次 import ssl 时重写 SSLContext.set_default_verify_paths，
@@ -14,7 +16,11 @@ from runtime import Runtime
 # stderr 已由官方 stream.initialize 转发到 logcat，Python 侧 print/logging 即可见。
 
 
-def spider(cache, api):
+# 按 py 落盘路径索引运行时（downloadPlugin 记 _declared 用；路径唯一即够）
+_runtime_by_path = {}
+
+
+def spider(cache, api, site_key='', net=None):
     sys.stderr.write('pyspider: load %s\n' % api)
     if api.startswith('file://'):
         parsed = urlsplit(api)
@@ -22,25 +28,44 @@ def spider(cache, api):
         runtime = Runtime(cache, api)
     else:
         path = cache + '/' + os.path.basename(urlsplit(api).path)
-        download(path, api)
+        download(path, api, net)
         runtime = Runtime(cache, path)
     runtime.prepare()
+    _runtime_by_path[os.path.join(cache, runtime.entry + '.py')] = runtime
     spider_obj = runtime.spider()
     sys.stderr.write('pyspider: loaded %s entry=%s\n' % (api, runtime.entry))
     return spider_obj
 
 
-def download(path, api):
+def download(path, api, net=None):
     if api.startswith('http'):
-        r = redirect(api)
-        if r.status_code == 200:
-            writeFile(path, r.content)
-            return True
-        else:
-            return False
+        content = read_remote(api, net)
+        writeFile(path, content)
+        return True
     else:
         writeFile(path, str.encode(api))
         return True
+
+
+def read_remote(api, net=None):
+    """远程源经宿主 Net 拉取（代理/DNS/UA/Cookie 统一走宿主网络栈，对齐 FM read_remote）。"""
+    if net is None:
+        r = redirect(api)
+        if r.status_code == 200:
+            return r.content
+        raise RuntimeError('HTTP ' + str(r.status_code))
+    # 原生 Net 无 reqParts 桥接方法，包 NetFacade 后走统一协议
+    from java import jclass
+
+    facade = jclass("bh.box.plugin.pyspider.NetFacade")(net)
+    response = NetAdapter(facade).req(api, {'timeout': 10000, 'callTimeout': 10000, 'buffer': 3})
+    if response.get('error'):
+        raise RuntimeError(response['error'])
+    if response['code'] == 404:
+        raise RuntimeError('HTTP 404')
+    if not 200 <= response['code'] < 300:
+        raise RuntimeError('HTTP ' + str(response['code']))
+    return response['content']
 
 
 def writeFile(path, content):
@@ -54,6 +79,15 @@ def redirect(url):
         return redirect(rsp.headers['Location'])
     else:
         return rsp
+
+
+def downloadPlugin(path, url, name=None):
+    """Java getDependence 预下载链路：落盘并记入运行时 _declared，import 直接命中。"""
+    writeFile(path, read_remote(url))
+    if name:
+        runtime = _runtime_by_path.get(path)
+        if runtime is not None:
+            runtime._declared.add(str(name).replace('/', '.'))
 
 
 def str2json(content):
@@ -70,6 +104,16 @@ def init(ru, extend):
     except AttributeError:
         pass
     ru.init(extend)
+
+
+def bindNet(ru, net, user_agent=None, local=None, streams=None, js=None):
+    """Java 侧 init 时注入宿主能力：net/userAgent/local/streams/js/dialog（对齐 FM bindNet 协议）。
+    桥接适配器在 pynet 包（与既有 runtime.py 单文件模块同名冲突故改名）。"""
+    ru.net = NetAdapter(net, user_agent, streams, js)
+    ru.local = LocalAdapter(local)
+    ru.js = JsAdapter(js)
+    ru.dialog = DialogAdapter()
+    ru.runtime.bind_helpers(ru)
 
 
 def homeContent(ru, filter):
@@ -140,7 +184,14 @@ def liveContent(ru, url):
 
 
 def localProxy(ru, param):
-    return ru.localProxy(str2json(param))
+    value = ru.localProxy(str2json(param))
+    # 字节流式响应体转 Java byte[]（bytes/bytearray 均可，对齐 FM proxy 入口）
+    if isinstance(value, (list, tuple)) and len(value) > 2 and isinstance(value[2], (bytes, bytearray)):
+        from java import jarray, jbyte
+
+        value = list(value)
+        value[2] = jarray(jbyte)(value[2])
+    return value
 
 
 def action(ru, action, value=None):
@@ -153,9 +204,21 @@ def destroy(ru):
         ru.destroy()
     except Exception:
         pass
-    # 关闭源脚本的独立命名空间，回收模块与磁盘缓存
+    # 先关弹窗（阻塞中的 show 需要唤醒），再关源脚本的独立命名空间
+    close_dialog(ru)
     try:
         ru.runtime.close()
+        for path in [k for k, v in _runtime_by_path.items() if v is ru.runtime]:
+            _runtime_by_path.pop(path, None)
         sys.stderr.write('pyspider: runtime closed\n')
     except Exception:
         pass
+
+
+def close_dialog(ru):
+    dialog = getattr(ru, 'dialog', None)
+    if dialog is not None:
+        try:
+            dialog.close()
+        except Exception:
+            pass

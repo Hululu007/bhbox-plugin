@@ -6,6 +6,7 @@ import androidx.annotation.Keep;
 
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
+import com.github.catvod.net.Net;
 import com.github.catvod.utils.Path;
 import com.github.catvod.utils.Util;
 
@@ -38,12 +39,23 @@ public class Loader {
      * 创建 Spider 实例。
      * @param context 宿主上下文
      * @param api 爬虫源 API 地址
+     * @param siteKey 站点唯一标识（Net 缓存隔离 / Local 命名空间 / 代理路由）
      */
     @Keep
-    public Spider spider(Context context, String api) {
+    public Spider spider(Context context, String api, String siteKey) {
         api = Util.clanToAddress(api);
         if (app == null) init(context);
-        PyObject obj = app.callAttr("spider", Path.py().getAbsolutePath(), api);
-        return new Spider(app, obj, api);
+        // 远程源经宿主 Net 拉取（代理/DNS/UA/Cookie 统一走宿主网络栈，对齐 FM read_remote）
+        Net net = new Net(null, siteKey);
+        PyObject obj = null;
+        try {
+            obj = app.callAttr("spider", Path.py().getAbsolutePath(), api, siteKey, net);
+            Spider spider = new Spider(app, obj, api, null, net);
+            spider.siteKey = siteKey;
+            return spider;
+        } catch (RuntimeException | Error e) {
+            if (obj == null) net.close();
+            throw e;
+        }
     }
 }

@@ -37,64 +37,64 @@ public class ChaquopyExtractor {
     public static boolean ensureExtracted() {
         try {
             File chaquopyDir = new File(Path.getSystemFilesDir(), "chaquopy");
-
-            LOG.d("PySpider", "Chaquopy 资源提取中...");
-            // 快速判断：chaquopy 目录已存在且核心文件就绪，跳过提取
-            if (isChaquopyReady(chaquopyDir)) return true;
-
-            LOG.d("PySpider", "Chaquopy 提取目录: " + chaquopyDir.getAbsolutePath());
             File assetsChaquopyDir = new File(
                     Path.getSystemFilesDir(), "plugins/" + PLUGIN_ID + "/assets/chaquopy");
+
+            LOG.d("PySpider", "Chaquopy 资源提取中...");
+            // 目录未就绪（首次/被清理）走全量提取；已就绪也要继续执行 build.json 增量比对，
+            // 否则插件更新后 Python 源（app.imy）永远停留在旧版
+            if (!isChaquopyReady(chaquopyDir)) {
+                LOG.d("PySpider", "Chaquopy 提取目录: " + chaquopyDir.getAbsolutePath());
+
+                if (!assetsChaquopyDir.exists()) {
+                    LOG.e("PySpider", "Chaquopy assets 目录不存在: " + assetsChaquopyDir.getAbsolutePath());
+                    return false;
+                }
+
+                chaquopyDir.mkdirs();
+            }
 
             if (!assetsChaquopyDir.exists()) {
                 LOG.e("PySpider", "Chaquopy assets 目录不存在: " + assetsChaquopyDir.getAbsolutePath());
                 return false;
             }
 
-            chaquopyDir.mkdirs();
-
-            // 1. 复制 build.json
-            File buildJsonSrc = new File(assetsChaquopyDir, "build.json");
-            File buildJsonDest = new File(chaquopyDir, "build.json");
-            if (buildJsonSrc.exists()) {
-                Io.copy(buildJsonSrc, buildJsonDest);
-            }
-
-            // 2. 增量更新：根据 build.json 中的 hash 判断是否需要复制
-            String buildJsonStr = Io.read(buildJsonDest);
+            // 增量更新：以插件 assets 里当前 APK 的 build.json 为基准（不是 files/chaquopy 里的旧副本），
+            // 与 SharedPreferences 中上次复制的 hash 比对，hash 变了就重新复制
+            String buildJsonStr = Io.read(new File(assetsChaquopyDir, "build.json"));
             if (buildJsonStr.isEmpty()) {
                 LOG.e("PySpider", "build.json 为空");
                 return false;
             }
+            // build.json 是 Platform 启动的输入（python_version/asset 哈希清单），始终用当前 APK 版本覆盖
+            Io.copy(new File(assetsChaquopyDir, "build.json"), new File(chaquopyDir, "build.json"));
 
             JSONObject buildJson = new JSONObject(buildJsonStr);
             JSONObject assetsMap = buildJson.getJSONObject("assets");
-
-            android.content.SharedPreferences sp = Init.context().getSharedPreferences("chaquopy", 0);
-            android.content.SharedPreferences.Editor editor = sp.edit();
 
             java.util.Iterator<String> keys = assetsMap.keys();
             while (keys.hasNext()) {
                 String assetPath = keys.next();
                 String hash = assetsMap.getString(assetPath);
-                String spKey = "asset." + assetPath;
                 File destFile = new File(chaquopyDir, assetPath);
 
-                if (destFile.exists() && sp.getString(spKey, "").equals(hash)) continue;
+                // 直接实测 dest 内容 sha1（不信任 SP 记录）：SP 与 dest 失同步（如复制中途被打断、
+                // 旧版本缺陷记录了 hash 但 imy 是旧的）时也能自愈
+                if (destFile.exists() && hash.equals(sha1(destFile))) continue;
 
                 File srcFile = new File(assetsChaquopyDir, assetPath);
                 if (srcFile.exists()) {
                     destFile.getParentFile().mkdirs();
                     Io.copy(srcFile, destFile);
-                    editor.putString(spKey, hash);
                 }
             }
 
-            editor.apply();
-
-            // 3. 解压 .imy 文件
+            // 解压 .imy 文件；内容更新时必须清对应解压目录的 __pycache__——
+            // AssetFinder 的 pyc 以 zip entry mtime 校验，跨构建 mtime 不变会导致旧 pyc 永久命中
             for (String imyName : EXTRACT_IMYS) {
-                extractImyContents(chaquopyDir, imyName);
+                if (extractImyContents(chaquopyDir, imyName)) {
+                    Io.delete(new File(chaquopyDir, imyName.replace(".imy", "")));
+                }
             }
 
             return true;
@@ -102,6 +102,19 @@ public class ChaquopyExtractor {
             LOG.e("PySpider", "Chaquopy 资源提取失败: " + e.getMessage());
             return false;
         }
+    }
+
+    /** 文件内容 sha1（与 build.json 的 assets hash 同算法，实测比对用） */
+    private static String sha1(File file) throws Exception {
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-1");
+        try (java.io.InputStream input = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) > 0) digest.update(buffer, 0, count);
+        }
+        StringBuilder out = new StringBuilder();
+        for (byte b : digest.digest()) out.append(String.format("%02x", b));
+        return out.toString();
     }
 
     /** 快速判断 chaquopy 目录是否已就绪（核心 .imy 文件和解压目录都存在） */
@@ -117,13 +130,14 @@ public class ChaquopyExtractor {
         return true;
     }
 
-    /** 解压 .imy 文件（ZIP 格式）到同名目录，供 Python 运行时加载 */
-    private static void extractImyContents(File chaquopyDir, String imyName) {
+    /** 解压 .imy 文件（ZIP 格式）到同名目录；按 entry 内容实测变化重写，返回是否有更新 */
+    private static boolean extractImyContents(File chaquopyDir, String imyName) {
         File imyFile = new File(chaquopyDir, imyName);
-        if (!imyFile.exists()) return;
+        if (!imyFile.exists()) return false;
 
         String dirName = imyName.replace(".imy", "");
         File extractDir = new File(chaquopyDir, dirName);
+        boolean updated = false;
 
         try (ZipFile zip = new ZipFile(imyFile)) {
             Enumeration<? extends ZipEntry> entries = zip.entries();
@@ -132,13 +146,27 @@ public class ChaquopyExtractor {
                 if (entry.isDirectory()) continue;
 
                 File destFile = new File(extractDir, entry.getName());
-                if (destFile.exists() && destFile.length() == entry.getSize()) continue;
+                // 长度相同也可能内容已变（同长度源码改动），用 CRC 实测
+                if (destFile.exists() && destFile.length() == entry.getSize() && entry.getCrc() == fileCrc(destFile)) continue;
 
                 destFile.getParentFile().mkdirs();
                 Io.write(destFile, zip.getInputStream(entry));
+                updated = true;
             }
         } catch (Exception e) {
             LOG.e("PySpider", "extractImy " + imyName + ": " + e.getMessage());
         }
+        return updated;
+    }
+
+    /** 文件 CRC32（与 ZipEntry.getCrc 同算法，内容实测比对用） */
+    private static long fileCrc(File file) throws Exception {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        try (java.io.InputStream input = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) > 0) crc.update(buffer, 0, count);
+        }
+        return crc.getValue();
     }
 }
