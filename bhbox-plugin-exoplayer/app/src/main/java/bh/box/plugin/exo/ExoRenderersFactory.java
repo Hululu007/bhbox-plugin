@@ -60,16 +60,19 @@ public final class ExoRenderersFactory extends DefaultRenderersFactory {
         MediaCodecSelector selector = mode == MODE_HARDWARE
                 ? mediaCodecSelector
                 : MediaCodecSelector.PREFER_SOFTWARE;
-        // ByteVC2 是私有格式（MIME video/x-bytevc2），MediaCodec 不会命中，必须放在最前面；
-        // 同时兜底「容器伪装成 HEVC 但无 CSD」的 bytevc2 流。so 加载失败时 isAvailable() 为 false，静默跳过。
-        if (ByteVc2Library.isAvailable()) {
-            out.add(new ByteVc2VideoRenderer(allowedVideoJoiningTimeMs, eventHandler,
-                    eventListener, 50, 0, 4, 4));
-        }
+        // ByteVC2 是私有格式（MIME video/x-bytevc2），MediaCodec 不会命中；同时兜底
+        // 「容器伪装成 HEVC 但无 CSD」的 bytevc2 流。必须排在系统/ffmpeg 之后：
+        // MappingTrackSelector 在支持等级相同时取第一个渲染器，放前面会让普通 HEVC
+        // （尤其 TS 本就没有 initializationData）被它抢占并初始化失败。
+        // 私有格式其他渲染器均不支持，仍会映射到这里。so 加载失败时 isAvailable() 为 false。
         super.buildVideoRenderers(context,
                 mode == MODE_SOFTWARE ? EXTENSION_RENDERER_MODE_PREFER : EXTENSION_RENDERER_MODE_ON,
                 selector,
                 enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out);
+        if (ByteVc2Library.isAvailable()) {
+            out.add(new ByteVc2VideoRenderer(allowedVideoJoiningTimeMs, eventHandler,
+                    eventListener, 50, 0, 4, 4));
+        }
     }
 
     @Override

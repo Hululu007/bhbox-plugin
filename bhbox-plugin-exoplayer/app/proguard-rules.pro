@@ -15,6 +15,14 @@
 # 避免 R8 混淆破坏其内部行为，且崩溃堆栈可直接阅读
 -keep,allowshrinking class androidx.media3.** { *; }
 
+# ByteVC2 的 libbytevc2exo.so 通过 JNI 按名称/签名访问输出缓冲。
+# 上面的 allowshrinking 会裁掉 Java 侧无直接调用的 initForYuvFrame（release 实测
+# NoSuchMethodError 并触发 CheckJNI abort）；yuvPlanes/yuvStrides/decoderPrivate 等
+# 字段同样由 native 读写，必须保留全部 public 成员的名称与签名。
+-keepclassmembers class androidx.media3.decoder.VideoDecoderOutputBuffer {
+    public *;
+}
+
 # ffmpeg 软解扩展(libs/lib-decoder-ffmpeg-release.aar)只被 DefaultRenderersFactory 通过
 # Class.forName("androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer" / ".FfmpegVideoRenderer")
 # 反射加载,静态引用分析不到 → 上面的 allowshrinking 规则会把整个扩展包裁掉(反射时
