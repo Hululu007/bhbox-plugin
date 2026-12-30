@@ -7,9 +7,7 @@
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-APK_DIR="$ROOT_DIR/apk"
-PLUGIN_APK_DIR="$APK_DIR/plugins"
-PUSH_DIR="/sdcard/宝盒/apk"
+PLUGIN_APK_DIR="$ROOT_DIR/apk/plugins"
 
 # 优先使用项目指定的 JDK 17（见 .sdkmanrc）
 if [ -d "$HOME/.sdkman/candidates/java/17.0.15-zulu" ]; then
@@ -48,10 +46,6 @@ show_menu() {
     done
     echo " [a] 全部插件 ($BUILD_TYPE)"
     echo " [t] Toggle Debug/Release"
-    echo " [p] 推送到手机"
-    echo " [c] 断开所有手机 (adb kill-server)"
-    echo " [d] 连接 Redmi Note 11T Pro (192.168.123.33)"
-    echo " [e] 连接 OnePlus Ace 6 (192.168.123.200)"
     echo " [0] 退出"
     echo ""
 }
@@ -62,72 +56,13 @@ while true; do
 
     BUILD_ALL_PLUGINS=0
 
-    # 先处理退出 / 推送 / 切换构建类型
+    # 先处理退出 / 切换构建类型
     for c in $input; do
         case $c in
             0) echo "退出。"; exit 0 ;;
             t)
                 if [ "$BUILD_TYPE" = "release" ]; then BUILD_TYPE="debug"; else BUILD_TYPE="release"; fi
                 continue 2
-                ;;
-            c)
-                echo ""
-                echo "==> adb kill-server，断开所有设备..."
-                adb kill-server
-                echo "==> 已断开。"
-                continue 2
-                ;;
-            d)
-                echo ""
-                echo "==> 断开所有已连接设备..."
-                adb disconnect > /dev/null 2>&1
-                echo "==> 连接 Redmi Note 11T Pro (192.168.123.33)..."
-                adb connect 192.168.123.33
-                continue 2
-                ;;
-            e)
-                echo ""
-                echo "==> 断开所有已连接设备..."
-                adb disconnect > /dev/null 2>&1
-                echo "==> 连接 OnePlus Ace 6 (192.168.123.200)..."
-                adb connect 192.168.123.200
-                continue 2
-                ;;
-            p)
-                echo ""
-                echo " 推送到 $PUSH_DIR/ ？"
-                push_menu=""
-                opt=1
-                for name in "${PLUGIN_NAMES[@]}"; do
-                    push_menu="$push_menu   [$opt] $name"
-                    ((opt++))
-                done
-                echo "$push_menu   [a] 全部插件   [0] 返回"
-                read -p "选择: " push_input
-                PUSH_PLUGIN_PICKS=()
-                for pc in $push_input; do
-                    [ "$pc" = "0" ] && continue 2
-                    if [[ "$pc" =~ ^[0-9]+$ ]] && [ "$pc" -ge 1 ]; then
-                        idx=$((pc - 1))
-                        if [ "$idx" -lt "${#PLUGIN_NAMES[@]}" ]; then
-                            PUSH_PLUGIN_PICKS+=("${PLUGIN_NAMES[$idx]}")
-                        fi
-                    fi
-                    [ "$pc" = "a" ] && PUSH_PLUGIN_PICKS=("${PLUGIN_NAMES[@]}")
-                done
-                echo "==> 推送到 $PUSH_DIR/ ..."
-                adb shell mkdir -p "$PUSH_DIR/"
-                for pname in "${PUSH_PLUGIN_PICKS[@]}"; do
-                    if [ -f "$PLUGIN_APK_DIR/$pname.apk" ]; then
-                        adb push "$PLUGIN_APK_DIR/$pname.apk" "$PUSH_DIR/"
-                    else
-                        echo "警告：$pname.apk 不存在，跳过"
-                    fi
-                done
-                echo "==> 推送完成。"
-                echo ""
-                read -p "按回车键返回菜单..."
-                continue
                 ;;
         esac
     done
