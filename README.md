@@ -2,7 +2,7 @@
 
 BHBox（宝盒）全部插件的**聚合 Gradle 工程**。21 个插件平铺在本目录（`bhbox-plugin-<名称>/`），由根 [settings.gradle](settings.gradle) 统一聚合构建，共享一份 Gradle Wrapper、仓库配置与混淆字典脚本。
 
-插件接口体系由 [bhbox-catvod](../bhbox-catvod) 定义：`com.github.catvod.plugin` 下的 `IPlugin` / `IServicePlugin` / `ISpiderPlugin` / `IPlayerPlugin` / `IExtractorPlugin` / `IRuntimePlugin` 五类接口与 `Spider` 基类，插件按需实现并以 `compileOnly` 引入（详见下文）。
+插件接口体系由 [bhbox-catvod](https://github.com/cyf783/bhbox-catvod) 定义：`com.github.catvod.plugin` 下的 `IPlugin` / `IServicePlugin` / `ISpiderPlugin` / `IPlayerPlugin` / `IExtractorPlugin` / `IRuntimePlugin` 五类接口与 `Spider` 基类，插件按需实现并以 `compileOnly` 引入（详见下文）。
 
 ## 目录结构
 
@@ -67,7 +67,7 @@ dependencies {
 - 本地调试 catvod 时：`cd ../bhbox-catvod && ./gradlew publishToMavenLocal`，聚合根 settings.gradle 已包含 `mavenLocal()` 仓库
 - 特例：legado 用 `compileOnly(...) { transitive = false }` 只取接口类，避开 catvod api 透传的旧版 logger 依赖
 
-插件接口、生命周期、plugin.json 全字段说明与开发示例见 catvod 仓库文档：[docs/plugin-guide.md](../bhbox-catvod/docs/plugin-guide.md)。
+插件接口、生命周期、plugin.json 全字段说明与开发示例见 catvod 仓库文档：[docs/plugin-guide.md](https://github.com/cyf783/bhbox-catvod/blob/master/docs/plugin-guide.md)。
 
 ## 新增插件
 
