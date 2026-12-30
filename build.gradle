@@ -1,0 +1,18 @@
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+    // legado：vendor legado 解析层 Kotlin 源码（io.legado.app.model.analyzeRule 等）
+    // 版本与 legado 一致：ksoup 0.2.6 / serialization 1.11.0 元数据为 2.3.0，低版本编译器不可读
+    id 'org.jetbrains.kotlin.android' version '2.3.20' apply false
+    // pyspider：Chaquopy 内嵌 Python 解释器
+    id 'com.chaquo.python' version '15.0.1' apply false
+}
+
+// 以下 ext 与 bhbox 根工程保持一致，供各插件 app/build.gradle 通过 rootProject.ext.* 引用
+ext {
+    compileSdk = 36
+    minSdk = 23
+    targetSdk = 28
+    gsonVersion = '2.13.2'
+    jsoupVersion = '1.15.3'
+    okhttpVersion = '5.4.0'
+}

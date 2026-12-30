@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+// 版本号唯一真源：app/src/main/assets/plugin.json（UTF-8 BOM 兼容）
+def pluginJson = new groovy.json.JsonSlurper()
+        .parseText(file('src/main/assets/plugin.json').getText('UTF-8').replace('\uFEFF', ''))
+
 android {
     namespace 'bh.box.plugin.goproxy'
     compileSdk rootProject.ext.compileSdk
@@ -10,8 +14,8 @@ android {
         applicationId "bh.box.plugin.goproxy"
         minSdk 23
         targetSdk rootProject.ext.targetSdk
-        versionCode 120
-        versionName "1.2.0"
+        versionCode pluginJson.version as int
+        versionName pluginJson.versionName as String
         ndk { abiFilters "arm64-v8a" }
     }
 

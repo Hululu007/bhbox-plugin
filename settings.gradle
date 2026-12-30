@@ -1,0 +1,40 @@
+pluginManagement {
+    repositories {
+        maven { url 'https://mirrors.huaweicloud.com/repository/maven/' }
+        maven { url 'https://maven.pkg.jetbrains.space/public/p/compose/dev' }
+        // pyspider：Chaquopy Python 插件
+        maven { url 'https://chaquo.com/maven/' }
+        gradlePluginPortal()
+        mavenCentral()
+        google()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        // jitpack：bhbox-catvod 插件接口库
+        maven { url 'https://jitpack.io' }
+        maven { url 'https://mirrors.huaweicloud.com/repository/maven/' }
+        // aliplayer
+        maven { url "https://maven.aliyun.com/repository/releases" }
+        google()
+        mavenCentral()
+        // mavenLocal：本地调试 bhbox-catvod 时使用
+        mavenLocal()
+        maven {
+            url "http://4thline.org/m2"
+            allowInsecureProtocol = true
+        }
+        maven { url 'https://oss.sonatype.org/content/repositories/snapshots/' }
+        maven { url 'https://repo1.maven.org/maven2/' }
+    }
+}
+
+// 自动扫描聚合所有插件（bhbox-plugin-*/app），新增插件目录后无需修改本文件
+rootDir.eachDir { dir ->
+    if (dir.name.startsWith('bhbox-plugin-') && file("${dir.name}/app/build.gradle").exists()) {
+        include ":${dir.name}:app"
+    }
+}
+
+rootProject.name = "bhbox-plugin"
